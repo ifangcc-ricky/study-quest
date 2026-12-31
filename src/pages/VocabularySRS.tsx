@@ -97,6 +97,54 @@ const extractChinese = (text: string): string => {
   return cleanedText || '無中文解釋'; 
 };
 
+// Wikipedia 縮圖查詢設定與記憶體快取（避免重複查詢同一個單字）
+const WIKI_THUMB_SIZE = 400;
+const wikiImageCache = new Map<string, string | null>();
+const wikiPendingRequests = new Map<string, Promise<string | null>>();
+
+const cleanWordForImage = (raw: string): string => {
+  return raw.replace(/[\(（].*?[\)）]/g, '').trim();
+};
+
+const fetchWikiThumbnail = (rawWord: string): Promise<string | null> => {
+  const cleaned = cleanWordForImage(rawWord);
+  if (!cleaned) return Promise.resolve(null);
+  const cacheKey = cleaned.toLowerCase();
+
+  if (wikiImageCache.has(cacheKey)) {
+    return Promise.resolve(wikiImageCache.get(cacheKey) ?? null);
+  }
+
+  const pending = wikiPendingRequests.get(cacheKey);
+  if (pending) return pending;
+
+  const url = `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(cleaned)}&prop=pageimages&format=json&pithumbsize=${WIKI_THUMB_SIZE}&redirects=1&origin=*`;
+
+  const promise = fetch(url)
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => {
+      const pages = data?.query?.pages;
+      if (!pages || typeof pages !== 'object') {
+        wikiImageCache.set(cacheKey, null);
+        return null;
+      }
+      const firstPage = Object.values(pages)[0] as { thumbnail?: { source?: string } } | undefined;
+      const src = firstPage?.thumbnail?.source ?? null;
+      wikiImageCache.set(cacheKey, src);
+      return src;
+    })
+    .catch(() => {
+      wikiImageCache.set(cacheKey, null);
+      return null;
+    })
+    .finally(() => {
+      wikiPendingRequests.delete(cacheKey);
+    });
+
+  wikiPendingRequests.set(cacheKey, promise);
+  return promise;
+};
+
 /**
  * 拆分子組件 (Component Extraction)
  */
@@ -309,6 +357,7 @@ const App = () => {
   // --- 學習端 (App 2) 狀態 ---
   const [reviewQueue, setReviewQueue] = useState<Card[]>([]);
   const [isFlipped, setIsFlipped] = useState(false);
+  const [currentImageUrl, setCurrentImageUrl] = useState<string | null>(null);
   const [stats, setStats] = useState<Stats>({ again: 0, hard: 0, good: 0, easy: 0 });
   const [showInfo, setShowInfo] = useState(false);
 
@@ -653,13 +702,39 @@ const App = () => {
   }, [reviewQueue.length, isFlipped, playCurrentAudio, currentView]);
 
   useEffect(() => {
-    if (reviewQueue.length === 0 || currentView !== 'learner') return;
-    const preloadCount = Math.min(4, reviewQueue.length);
-    for (let i = 0; i < preloadCount; i++) {
-      const word = reviewQueue[i].front;
-      const img = new window.Image();
-      img.src = `https://loremflickr.com/320/200/${encodeURIComponent(word)}`;
+    if (reviewQueue.length === 0 || currentView !== 'learner') {
+      setCurrentImageUrl(null);
+      return;
     }
+
+    let cancelled = false;
+    const currentWord = reviewQueue[0].front;
+    const currentKey = cleanWordForImage(currentWord).toLowerCase();
+
+    // 若快取已有結果則立即套用，否則先清空避免閃現上一張卡的圖片
+    setCurrentImageUrl(wikiImageCache.has(currentKey) ? (wikiImageCache.get(currentKey) ?? null) : null);
+
+    fetchWikiThumbnail(currentWord).then((src) => {
+      if (!cancelled) {
+        setCurrentImageUrl(src);
+      }
+    });
+
+    // 預載接下來最多 3 張卡片的 Wikipedia 縮圖
+    const preloadCount = Math.min(4, reviewQueue.length);
+    for (let i = 1; i < preloadCount; i++) {
+      const nextWord = reviewQueue[i].front;
+      fetchWikiThumbnail(nextWord).then((src) => {
+        if (src) {
+          const img = new window.Image();
+          img.src = src;
+        }
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
   }, [reviewQueue, currentView]);
 
   const processSRS = useCallback((action: keyof Stats) => {
@@ -1029,11 +1104,14 @@ const App = () => {
                         {isFlipped && (
                           <div className="flex-1 flex flex-col bg-slate-800 text-slate-50 animate-in fade-in duration-300 h-full overflow-hidden">
                             <div className="flex-1 p-4 md:p-6 flex flex-col overflow-hidden">
-                              <img 
-                                src={`https://loremflickr.com/320/200/${encodeURIComponent(reviewQueue[0]?.front)}`} 
-                                alt={reviewQueue[0]?.front}
-                                className="w-full h-32 md:h-40 object-cover rounded-xl mb-3 shadow-md bg-slate-700 flex-shrink-0"
-                              />
+                              {currentImageUrl && (
+                                <img 
+                                  src={currentImageUrl} 
+                                  alt={reviewQueue[0]?.front}
+                                  onError={() => setCurrentImageUrl(null)}
+                                  className="w-full h-32 md:h-40 object-cover rounded-xl mb-3 shadow-md bg-slate-700 flex-shrink-0"
+                                />
+                              )}
                               <div className="space-y-1.5 overflow-y-auto pr-1 flex-1">
                                 {reviewQueue[0]?.backLines.map((lineObj, idx) => (
                                   <div key={idx} className={`${lineObj.isExample ? 'flex items-start gap-2 mt-2 p-2.5 bg-slate-700/60 rounded-lg shadow-sm' : 'text-slate-200 text-sm md:text-base leading-snug px-1'}`}>
