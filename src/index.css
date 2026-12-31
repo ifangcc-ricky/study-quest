@@ -1,1 +1,5 @@
 @import "tailwindcss";
+
+@theme {
+  --font-kai: "BiauKaiTC", "DFKai-SB", "標楷體", "BiauKai", "Kaiti TC", "STKaiti", "KaiTi", "LXGW WenKai TC", serif;
+}

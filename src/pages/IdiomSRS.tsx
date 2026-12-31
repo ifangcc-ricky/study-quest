@@ -1798,7 +1798,7 @@ const App: React.FC = () => {
                     {!isFlipped && currentCard && (
                       <div className="flex-1 flex flex-col items-center justify-center p-8 relative">
                         <div className="flex items-center justify-center gap-3 mb-4">
-                          <h2 className="text-5xl md:text-6xl font-bold text-slate-800 tracking-wider text-center">
+                          <h2 className="font-kai text-6xl md:text-7xl font-semibold text-slate-800 tracking-widest text-center">
                             {currentCard.idiom}
                           </h2>
                           <button
