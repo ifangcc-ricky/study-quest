@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import { HashRouter, Routes, Route, NavLink, Navigate } from 'react-router-dom';
 import VocabularySRS from './pages/VocabularySRS';
 import IdiomSRS from './pages/IdiomSRS';
+import ZhuyinForm from './pages/ZhuyinForm';
 
 interface ToolItem {
   path: string;
@@ -20,6 +21,11 @@ const TOOLS: ToolItem[] = [
     path: '/idiom',
     label: '國文成語 SRS',
     component: IdiomSRS,
+  },
+  {
+    path: '/zhuyin',
+    label: '字音字形特訓',
+    component: ZhuyinForm,
   },
 ];
 
