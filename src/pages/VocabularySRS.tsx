@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback, useRef, type ChangeEvent } from 'react';
-import { Upload, Volume2, RotateCcw, BookOpen, RefreshCw, Trophy, Info, X, Database, Play, CheckCircle, Trash2, Lock, Cloud, Folder, FileUp, Edit3 } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, type ChangeEvent } from 'react';
+import { Upload, Volume2, RotateCcw, BookOpen, RefreshCw, Trophy, Info, X, Database, Play, CheckCircle, Trash2, Lock, Cloud, Folder, FileUp, Edit3, Shuffle } from 'lucide-react';
 
 // Firebase imports (使用集中管理的 App A 實例)
 import { signInWithCustomToken, signInAnonymously, onAuthStateChanged, type User } from 'firebase/auth';
@@ -58,6 +58,13 @@ interface UploadMessage {
   type: 'success' | 'error';
   text: string;
 }
+
+type DeckCategory = 'all' | 'exam' | 'extra';
+
+const EXAM_KEYWORD = '國中會考';
+const isExamDeck = (deck: Deck): boolean => deck.name.includes(EXAM_KEYWORD);
+const getCategoryLabel = (category: DeckCategory): string =>
+  category === 'exam' ? '國中會考' : category === 'extra' ? '課外補充' : '全部';
 
 const appId = "b66e3029e9cb-app.jsx-975";
 
@@ -188,77 +195,152 @@ const DeckSelector: React.FC<{
   learnerMode: 'cloud' | 'local';
   setLearnerMode: (mode: 'cloud' | 'local') => void;
   authError: string | null;
-  availableDecks: Deck[];
+  totalCloudDeckCount: number;
+  examDeckCount: number;
+  extraDeckCount: number;
+  deckCategory: DeckCategory;
+  onCategoryChange: (category: DeckCategory) => void;
+  filteredDecks: Deck[];
   selectedDeckId: string;
   setSelectedDeckId: (id: string) => void;
+  onRandomDeck: () => void;
   localFileName: string;
   localFileInputRef: React.RefObject<HTMLInputElement | null>;
   handleLocalFileUpload: (e: ChangeEvent<HTMLInputElement>) => void;
-}> = ({ learnerMode, setLearnerMode, authError, availableDecks, selectedDeckId, setSelectedDeckId, localFileName, localFileInputRef, handleLocalFileUpload }) => (
-  <div className="w-full max-w-xl mb-6 bg-white p-4 md:p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col gap-4">
-    <div className="flex bg-slate-100 p-1 rounded-lg w-full sm:w-fit mx-auto">
-      <button
-        onClick={() => setLearnerMode('cloud')}
-        className={`flex-1 sm:flex-none px-6 py-2 rounded-md text-sm font-bold transition-all flex items-center justify-center gap-2 ${
-          learnerMode === 'cloud' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-        }`}
-      >
-        <Cloud size={18} /> 雲端題庫
-      </button>
-      <button
-        onClick={() => setLearnerMode('local')}
-        className={`flex-1 sm:flex-none px-6 py-2 rounded-md text-sm font-bold transition-all flex items-center justify-center gap-2 ${
-          learnerMode === 'local' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-        }`}
-      >
-        <Folder size={18} /> 單機字庫
-      </button>
-    </div>
+}> = ({
+  learnerMode,
+  setLearnerMode,
+  authError,
+  totalCloudDeckCount,
+  examDeckCount,
+  extraDeckCount,
+  deckCategory,
+  onCategoryChange,
+  filteredDecks,
+  selectedDeckId,
+  setSelectedDeckId,
+  onRandomDeck,
+  localFileName,
+  localFileInputRef,
+  handleLocalFileUpload,
+}) => {
+  const categoryLabel = getCategoryLabel(deckCategory);
+  const categoryTabs: { key: DeckCategory; label: string; count: number }[] = [
+    { key: 'all', label: '全部', count: totalCloudDeckCount },
+    { key: 'exam', label: '國中會考', count: examDeckCount },
+    { key: 'extra', label: '課外補充', count: extraDeckCount },
+  ];
 
-    {learnerMode === 'cloud' ? (
-      authError ? (
-        <div className="flex-1 text-sm text-red-600 bg-red-50 p-4 rounded-lg border border-red-200 text-left w-full whitespace-pre-wrap">
-          <strong className="flex items-center gap-1 mb-2"><Info size={16}/> 雲端連線失敗</strong>
-          {authError}
-        </div>
-      ) : (
-        <div className="flex flex-col sm:flex-row items-center gap-3">
-          <label className="text-sm font-bold text-slate-500 whitespace-nowrap">選擇雲端題庫：</label>
-          {availableDecks.length > 0 ? (
-            <select 
-              value={selectedDeckId}
-              onChange={(e) => setSelectedDeckId(e.target.value)}
-              className="flex-1 bg-slate-50 border border-slate-200 text-slate-800 text-sm rounded-lg focus:ring-indigo-500 focus:border-indigo-500 block w-full p-2.5 outline-none transition-colors"
-            >
-              {availableDecks.map(deck => (
-                <option key={deck.id} value={deck.id}>
-                  {deck.name} ({deck.count} 字)
-                </option>
-              ))}
-            </select>
-          ) : (
-            <div className="flex-1 text-sm text-amber-600 bg-amber-50 p-2.5 rounded-lg border border-amber-200 text-center w-full">
-              資料庫尚無題庫，請先前往「管理題庫」上傳。
-            </div>
-          )}
-        </div>
-      )
-    ) : (
-      <div className="flex flex-col sm:flex-row items-center gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
-        <div className="flex-1 text-sm text-slate-600 truncate w-full text-center sm:text-left">
-          {localFileName ? `目前單機檔案：${localFileName}` : '尚未選擇單機 CSV 檔案'}
-        </div>
-        <button 
-          onClick={() => localFileInputRef.current?.click()}
-          className="w-full sm:w-auto flex items-center justify-center bg-indigo-100 hover:bg-indigo-200 text-indigo-700 py-2 px-4 rounded-lg font-medium transition-colors flex-shrink-0"
+  return (
+    <div className="w-full max-w-xl mb-6 bg-white p-4 md:p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col gap-3.5">
+      <div className="flex bg-slate-100 p-1 rounded-lg w-full sm:w-fit mx-auto">
+        <button
+          onClick={() => setLearnerMode('cloud')}
+          className={`flex-1 sm:flex-none px-6 py-2 rounded-md text-sm font-bold transition-all flex items-center justify-center gap-2 ${
+            learnerMode === 'cloud' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
         >
-          <Upload size={16} className="mr-2" /> 匯入本機檔案
+          <Cloud size={18} /> 雲端題庫
         </button>
-        <input type="file" accept=".csv" ref={localFileInputRef} onChange={handleLocalFileUpload} className="hidden" />
+        <button
+          onClick={() => setLearnerMode('local')}
+          className={`flex-1 sm:flex-none px-6 py-2 rounded-md text-sm font-bold transition-all flex items-center justify-center gap-2 ${
+            learnerMode === 'local' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <Folder size={18} /> 單機字庫
+        </button>
       </div>
-    )}
-  </div>
-);
+
+      {learnerMode === 'cloud' ? (
+        authError ? (
+          <div className="flex-1 text-sm text-red-600 bg-red-50 p-4 rounded-lg border border-red-200 text-left w-full whitespace-pre-wrap">
+            <strong className="flex items-center gap-1 mb-2"><Info size={16}/> 雲端連線失敗</strong>
+            {authError}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {/* 題庫分類切換：全部 / 國中會考 / 課外補充 */}
+            <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl">
+              {categoryTabs.map((tab) => (
+                <button
+                  key={tab.key}
+                  onClick={() => onCategoryChange(tab.key)}
+                  className={`py-2 px-2 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
+                    deckCategory === tab.key
+                      ? 'bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200/60'
+                      : 'text-slate-500 hover:text-slate-700 hover:bg-slate-200/50'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`text-[11px] px-1.5 py-0.5 rounded-full ${
+                      deckCategory === tab.key
+                        ? 'bg-indigo-50 text-indigo-600'
+                        : 'bg-slate-200/70 text-slate-500'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {/* 下拉選單 */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <label className="text-sm font-bold text-slate-500 whitespace-nowrap">選擇雲端題庫：</label>
+              {totalCloudDeckCount === 0 ? (
+                <div className="flex-1 text-sm text-amber-600 bg-amber-50 p-2.5 rounded-lg border border-amber-200 text-center w-full">
+                  資料庫尚無題庫，請先前往「管理題庫」上傳。
+                </div>
+              ) : filteredDecks.length > 0 ? (
+                <select 
+                  value={selectedDeckId}
+                  onChange={(e) => setSelectedDeckId(e.target.value)}
+                  className="flex-1 bg-slate-50 border border-slate-200 text-slate-800 text-sm rounded-lg focus:ring-indigo-500 focus:border-indigo-500 block w-full p-2.5 outline-none transition-colors"
+                >
+                  {filteredDecks.map(deck => (
+                    <option key={deck.id} value={deck.id}>
+                      {deck.name} ({deck.count} 字)
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="flex-1 text-sm text-slate-500 bg-slate-50 p-2.5 rounded-lg border border-slate-200 text-center w-full">
+                  「{categoryLabel}」分類目前尚無題庫，請切換其他分類查看。
+                </div>
+              )}
+            </div>
+
+            {/* 隨機選題庫按鈕 */}
+            <button
+              onClick={onRandomDeck}
+              disabled={filteredDecks.length === 0}
+              className="w-full flex items-center justify-center gap-1.5 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 disabled:from-slate-300 disabled:to-slate-300 disabled:cursor-not-allowed text-white py-2.5 px-4 rounded-xl text-sm font-bold transition-all shadow-sm hover:shadow active:scale-95"
+              title={`從「${categoryLabel}」題庫中隨機挑選一組開始練習`}
+            >
+              <Shuffle size={16} />
+              隨機選一組練習（{categoryLabel}）
+            </button>
+          </div>
+        )
+      ) : (
+        <div className="flex flex-col sm:flex-row items-center gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <div className="flex-1 text-sm text-slate-600 truncate w-full text-center sm:text-left">
+            {localFileName ? `目前單機檔案：${localFileName}` : '尚未選擇單機 CSV 檔案'}
+          </div>
+          <button 
+            onClick={() => localFileInputRef.current?.click()}
+            className="w-full sm:w-auto flex items-center justify-center bg-indigo-100 hover:bg-indigo-200 text-indigo-700 py-2 px-4 rounded-lg font-medium transition-colors flex-shrink-0"
+          >
+            <Upload size={16} className="mr-2" /> 匯入本機檔案
+          </button>
+          <input type="file" accept=".csv" ref={localFileInputRef} onChange={handleLocalFileUpload} className="hidden" />
+        </div>
+      )}
+    </div>
+  );
+};
 
 const InfoModal: React.FC<{ setShowInfo: (val: boolean) => void }> = ({ setShowInfo }) => (
   <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -350,9 +432,13 @@ const App = () => {
   const [learnerMode, setLearnerMode] = useState<'cloud' | 'local'>('cloud');
   const [localFileName, setLocalFileName] = useState('');
   const [availableDecks, setAvailableDecks] = useState<Deck[]>([]);
+  const [deckCategory, setDeckCategory] = useState<DeckCategory>('exam');
   const [selectedDeckId, setSelectedDeckId] = useState('');
   const [cards, setCards] = useState<Card[]>([]);
   const [isLoadingCards, setIsLoadingCards] = useState(false);
+  const [randomToast, setRandomToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const loadRequestIdRef = useRef(0);
 
   // --- 學習端 (App 2) 狀態 ---
   const [reviewQueue, setReviewQueue] = useState<Card[]>([]);
@@ -420,19 +506,67 @@ const App = () => {
     const unsubscribe = onSnapshot(indexRef, (snapshot) => {
       const decks: Deck[] = [];
       snapshot.forEach((doc) => decks.push(doc.data() as Deck));
-      decks.sort((a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime());
+      decks.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant', { numeric: true }));
       setAvailableDecks(decks);
-      if (decks.length > 0 && !selectedDeckId) {
-        setSelectedDeckId(decks[0].id);
-      }
     }, (error) => {
       console.warn("Failed to fetch decks:", error);
     });
     return () => unsubscribe();
-  }, [user]); 
+  }, [user]);
 
-  const loadDeckCards = async (deckId: string) => {
+  const examDecks = useMemo(
+    () => availableDecks.filter((deck) => isExamDeck(deck)),
+    [availableDecks]
+  );
+
+  const extraDecks = useMemo(
+    () => availableDecks.filter((deck) => !isExamDeck(deck)),
+    [availableDecks]
+  );
+
+  const filteredDecks = useMemo(() => {
+    if (deckCategory === 'exam') return examDecks;
+    if (deckCategory === 'extra') return extraDecks;
+    return availableDecks;
+  }, [deckCategory, examDecks, extraDecks, availableDecks]);
+
+  const effectiveSelectedDeckId = useMemo(() => {
+    if (filteredDecks.length === 0) return '';
+    return filteredDecks.some((deck) => deck.id === selectedDeckId)
+      ? selectedDeckId
+      : filteredDecks[0].id;
+  }, [filteredDecks, selectedDeckId]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCategoryChange = useCallback((nextCategory: DeckCategory) => {
+    setDeckCategory(nextCategory);
+    const nextList =
+      nextCategory === 'exam'
+        ? examDecks
+        : nextCategory === 'extra'
+        ? extraDecks
+        : availableDecks;
+
+    if (nextList.length === 0) {
+      setSelectedDeckId('');
+      setCards([]);
+      setReviewQueue([]);
+      setQuizQueue([]);
+    } else if (!nextList.some((deck) => deck.id === effectiveSelectedDeckId)) {
+      setSelectedDeckId(nextList[0].id);
+    }
+  }, [examDecks, extraDecks, availableDecks, effectiveSelectedDeckId]);
+
+  const loadDeckCards = useCallback(async (deckId: string) => {
     if (!user || !deckId) return;
+    const requestId = ++loadRequestIdRef.current;
     setIsLoadingCards(true);
     setCards([]);
     setReviewQueue([]);
@@ -441,6 +575,8 @@ const App = () => {
     try {
       const cardsRef = collection(db, 'artifacts', appId, 'public', 'data', `cards_${deckId}`);
       const snapshot = await getDocs(cardsRef);
+      if (requestId !== loadRequestIdRef.current) return;
+
       const fetchedCards: Card[] = [];
       snapshot.forEach(doc => fetchedCards.push(doc.data() as Card));
       
@@ -453,17 +589,52 @@ const App = () => {
       setQuizInput('');
       setIsFlipped(false);
     } catch (error) {
-      console.warn("Failed to load cards:", error);
+      if (requestId === loadRequestIdRef.current) {
+        console.warn("Failed to load cards:", error);
+      }
     } finally {
-      setIsLoadingCards(false);
+      if (requestId === loadRequestIdRef.current) {
+        setIsLoadingCards(false);
+      }
     }
-  };
+  }, [user]);
 
   useEffect(() => {
-    if (selectedDeckId && (currentView === 'learner' || currentView === 'quiz') && learnerMode === 'cloud') {
-      loadDeckCards(selectedDeckId);
+    if (effectiveSelectedDeckId && (currentView === 'learner' || currentView === 'quiz') && learnerMode === 'cloud') {
+      loadDeckCards(effectiveSelectedDeckId);
     }
-  }, [selectedDeckId, currentView, learnerMode]);
+  }, [effectiveSelectedDeckId, currentView, learnerMode, loadDeckCards]);
+
+  const handleRandomDeck = useCallback(() => {
+    if (learnerMode !== 'cloud' || filteredDecks.length === 0) return;
+
+    const candidates =
+      filteredDecks.length > 1
+        ? filteredDecks.filter((deck) => deck.id !== effectiveSelectedDeckId)
+        : filteredDecks;
+    const picked = candidates[Math.floor(Math.random() * candidates.length)];
+
+    if (picked.id === effectiveSelectedDeckId) {
+      setReviewQueue([...cards]);
+      setQuizQueue([...cards]);
+      setStats({ again: 0, hard: 0, good: 0, easy: 0 });
+      setQuizStats({ easy: 0, hard: 0, again: 0 });
+      setQuizState('typing');
+      setQuizInput('');
+      setIsFlipped(false);
+    } else {
+      setSelectedDeckId(picked.id);
+    }
+
+    const categoryLabel = getCategoryLabel(deckCategory);
+    setRandomToast(`已為您隨機抽選（${categoryLabel}）：${picked.name}`);
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setRandomToast(null);
+    }, 2800);
+  }, [learnerMode, filteredDecks, effectiveSelectedDeckId, cards, deckCategory]);
 
 
   const parseCSV = (csvText: string): Card[] => {
@@ -541,6 +712,7 @@ const App = () => {
     setIsUploading(true);
     let successDecks = 0;
     let lastDeckId = '';
+    let lastDeckName = '';
 
     try {
       for (let i = 0; i < files.length; i++) {
@@ -554,6 +726,7 @@ const App = () => {
         const safeFileName = rawFileName.replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '_');
         const deckId = `deck_${safeFileName}_${Date.now()}`;
         lastDeckId = deckId;
+        lastDeckName = rawFileName;
 
         setUploadProgress({
           fileIndex: i + 1,
@@ -586,6 +759,9 @@ const App = () => {
       if (successDecks > 0) {
         setUploadMessage({ type: 'success', text: `成功批次上傳 ${successDecks} 個題庫至資料庫！` });
         setTimeout(() => {
+          setDeckCategory((prev) =>
+            prev === 'all' ? 'all' : lastDeckName.includes(EXAM_KEYWORD) ? 'exam' : 'extra'
+          );
           setSelectedDeckId(lastDeckId);
           setLearnerMode('cloud');
           setCurrentView('learner');
@@ -652,7 +828,7 @@ const App = () => {
 
       await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'deck_index', deckToDelete.id));
 
-      if (selectedDeckId === deckToDelete.id) {
+      if (selectedDeckId === deckToDelete.id || effectiveSelectedDeckId === deckToDelete.id) {
         setSelectedDeckId('');
         setCards([]);
         setReviewQueue([]);
@@ -898,6 +1074,14 @@ const App = () => {
       <main className="flex-1 flex flex-col items-center py-3 md:py-4 px-4">
         <Navigation currentView={currentView} setCurrentView={setCurrentView} quizInputRef={quizInputRef} />
 
+        {/* 隨機抽選提示 Toast */}
+        {randomToast && (
+          <div className="w-full max-w-xl mb-3 bg-indigo-600 text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl shadow-md flex items-center justify-center gap-2">
+            <Shuffle size={15} />
+            <span>{randomToast}</span>
+          </div>
+        )}
+
         {/* ========================================== */}
         {/* 模式 1：上傳題庫 (Uploader App)                */}
         {/* ========================================== */}
@@ -1006,7 +1190,16 @@ const App = () => {
               setQuizQueue([]);
               if (mode === 'local') setLocalFileName('');
             }}
-            authError={authError} availableDecks={availableDecks} selectedDeckId={selectedDeckId} setSelectedDeckId={setSelectedDeckId}
+            authError={authError}
+            totalCloudDeckCount={availableDecks.length}
+            examDeckCount={examDecks.length}
+            extraDeckCount={extraDecks.length}
+            deckCategory={deckCategory}
+            onCategoryChange={handleCategoryChange}
+            filteredDecks={filteredDecks}
+            selectedDeckId={effectiveSelectedDeckId}
+            setSelectedDeckId={setSelectedDeckId}
+            onRandomDeck={handleRandomDeck}
             localFileName={localFileName} localFileInputRef={localFileInputRef} handleLocalFileUpload={handleLocalFileUpload}
           />
         )}
@@ -1052,12 +1245,22 @@ const App = () => {
                       </div>
                     </div>
 
-                    <button 
-                      onClick={restartPractice}
-                      className="w-full flex items-center justify-center bg-indigo-600 hover:bg-indigo-700 text-white py-4 px-4 rounded-xl font-medium transition-colors shadow-md hover:shadow-lg active:scale-95 duration-200"
-                    >
-                      <RefreshCw size={18} className="mr-2" /> 重新練習此題庫
-                    </button>
+                    <div className="flex flex-col sm:flex-row gap-2.5">
+                      <button 
+                        onClick={restartPractice}
+                        className="flex-1 flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 py-4 px-4 rounded-xl font-medium transition-colors"
+                      >
+                        <RefreshCw size={18} className="mr-2" /> 重新練習此題庫
+                      </button>
+                      {learnerMode === 'cloud' && filteredDecks.length > 0 && (
+                        <button
+                          onClick={handleRandomDeck}
+                          className="flex-1 flex items-center justify-center bg-indigo-600 hover:bg-indigo-700 text-white py-4 px-4 rounded-xl font-medium transition-colors shadow-md hover:shadow-lg active:scale-95 duration-200"
+                        >
+                          <Shuffle size={18} className="mr-2" /> 隨機換下一組
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   /* 學習卡片畫面 */
@@ -1194,12 +1397,22 @@ const App = () => {
                       </div>
                     </div>
 
-                    <button 
-                      onClick={restartQuiz}
-                      className="w-full flex items-center justify-center bg-indigo-600 hover:bg-indigo-700 text-white py-4 px-4 rounded-xl font-medium transition-colors shadow-md hover:shadow-lg active:scale-95 duration-200"
-                    >
-                      <RefreshCw size={18} className="mr-2" /> 重新測驗此題庫
-                    </button>
+                    <div className="flex flex-col sm:flex-row gap-2.5">
+                      <button 
+                        onClick={restartQuiz}
+                        className="flex-1 flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 py-4 px-4 rounded-xl font-medium transition-colors"
+                      >
+                        <RefreshCw size={18} className="mr-2" /> 重新測驗此題庫
+                      </button>
+                      {learnerMode === 'cloud' && filteredDecks.length > 0 && (
+                        <button
+                          onClick={handleRandomDeck}
+                          className="flex-1 flex items-center justify-center bg-indigo-600 hover:bg-indigo-700 text-white py-4 px-4 rounded-xl font-medium transition-colors shadow-md hover:shadow-lg active:scale-95 duration-200"
+                        >
+                          <Shuffle size={18} className="mr-2" /> 隨機換下一組
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   /* 測驗卡片畫面 */
